@@ -23,7 +23,7 @@ h1{font-size:16px;margin:0 0 4px}p{margin:4px 0}.fa{direction:rtl;text-align:rig
 // No address, name or location is collected; the result line below holds only yes/no and milliseconds.
 var OUR='cybertel.zma.am',IP2='91.195.254.182',RUN=Math.random().toString(36).slice(2,10),R={},T0=Date.now(),LEFT=0,KEY='k7Qm2vXz9r';
 var G={};function grp(id,title){var d=document.createElement('div');d.className='g';d.innerHTML='<b>'+title+'</b>';document.getElementById('out').appendChild(d);G[id]=d}
-function put(g,name,ok,ms,note){R[g+'.'+name]=ok?ms:(note?'x:'+note:'x');var s=document.createElement('span');s.className='c '+(ok?'ok':'no');s.textContent=name+(ok?' ✓'+ms:' ✗'+(note?' '+note:''));G[g].appendChild(s);try{console.log('CTCHK '+JSON.stringify({g:g,n:name,ok:ok?1:0,ms:ms,note:note||''}))}catch(e){}}
+function put(g,name,ok,ms,note){R[g+'.'+name]=ok?ms:'x'+ms+(note?':'+note:'');var s=document.createElement('span');s.className='c '+(ok?'ok':'no');s.textContent=name+(ok?' ✓'+ms:' ✗'+ms+(note?' '+note:''));G[g].appendChild(s);try{console.log('CTCHK '+JSON.stringify({g:g,n:name,ok:ok?1:0,ms:ms,note:note||''}))}catch(e){}}
 function job(g,name,fn,ms){LEFT++;var t=Date.now(),done=false;function fin(ok,note){if(done)return;done=true;put(g,name,ok,Date.now()-t,note);if(--LEFT==0)finish()}
  setTimeout(function(){fin(false,'timeout')},ms||12000);try{fn(function(){fin(true)},function(n){fin(false,n)})}catch(e){fin(false,'err')}}
 function rnd(n){var s='',a='abcdefghijklmnopqrstuvwxyz0123456789';for(var i=0;i<n;i++)s+=a.charAt(Math.floor(Math.random()*a.length));return s}
