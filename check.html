@@ -57,7 +57,7 @@ function finish(){var s=[],k;for(k in R)s.push(k+'='+R[k]);var line='run '+RUN+'
  document.getElementById('code').textContent=line;document.getElementById('st').textContent='DONE / تمام شد ('+Math.round((Date.now()-T0)/1000)+' s)';
  try{console.log('CTCHK-DONE '+line)}catch(e){}
  BROKERS.forEach(function(ws){try{var t=str('ctchk/'+KEY+'/r/'+RUN),p=str(line).slice(2);ws.send(pkt(0x31,t.concat(p)));setTimeout(function(){ws.close()},1500)}catch(e){}})}
-grp('o8444','Our server, port 8444');grp('o443','Our server, no port (443)');grp('o8445','Our server, test port 8445');
+grp('o8444','Our server, port 8444');grp('o443','Our server, no port (443) - not switched on yet, expected to fail');grp('o8445','Our server, test port 8445');
 grp('stun','STUN (own address lookup)');grp('mqtt','Public MQTT brokers');grp('wt','WebTorrent trackers');grp('nostr','Nostr relays');grp('other','Other');
 ours('o8444','https://'+OUR+':8444');ours('o443','https://'+OUR);ours('o8445','https://'+OUR+':8445');
 [['ours','stun:'+IP2+':3478'],['google','stun:stun.l.google.com:19302'],['cloudflare','stun:stun.cloudflare.com:3478'],['twilio','stun:global.stun.twilio.com:3478'],['nextcloud','stun:stun.nextcloud.com:443'],['sipgate','stun:stun.sipgate.net:3478']].forEach(function(s){if(window.RTCPeerConnection)stun(s[0],s[1])});
