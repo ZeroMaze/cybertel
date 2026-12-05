@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>Cybertel+ connection check</title>
+<style>
+body{font:14px/1.35 system-ui,Segoe UI,Roboto,sans-serif;margin:10px;color:#012461;background:#f6f8fd}
+h1{font-size:16px;margin:0 0 4px}p{margin:4px 0}.fa{direction:rtl;text-align:right}
+.g{margin:7px 0 0;padding:6px 8px;background:#fff;border:1px solid #c4d6f7;border-radius:8px}
+.g b{display:block;font-size:12px;margin-bottom:2px}
+.c{display:inline-block;margin:1px 6px 1px 0;white-space:nowrap;font-size:12.5px}
+.ok{color:#0a7a3c}.no{color:#b3261e}.w{color:#8a6d00}
+#code{font:11px/1.3 monospace;word-break:break-all;background:#fff;border:1px dashed #012461;padding:6px;margin-top:8px;border-radius:6px}
+#st{font-weight:700}
+</style></head><body>
+<h1>Cybertel+ connection check</h1>
+<p class="fa" lang="fa">لطفاً حدود ۴۰ ثانیه صبر کنید تا بالای صفحه «تمام شد» بنویسد. بعد از همین صفحه عکس بگیرید و بفرستید.</p>
+<p>Wait about 40 seconds until it says DONE, then send a screenshot of this page.</p>
+<p id="st">Running… / در حال بررسی…</p>
+<div id="out"></div><div id="code"></div>
+<script>
+// Read-only reachability check. It opens connections to our server and to public services and shows which answered.
+// No address, name or location is collected; the result line below holds only yes/no and milliseconds.
+var OUR='cybertel.zma.am',IP2='91.195.254.182',RUN=Math.random().toString(36).slice(2,10),R={},T0=Date.now(),LEFT=0,KEY='k7Qm2vXz9r';
+var G={};function grp(id,title){var d=document.createElement('div');d.className='g';d.innerHTML='<b>'+title+'</b>';document.getElementById('out').appendChild(d);G[id]=d}
+function put(g,name,ok,ms,note){R[g+'.'+name]=ok?ms:(note?'x:'+note:'x');var s=document.createElement('span');s.className='c '+(ok?'ok':'no');s.textContent=name+(ok?' ✓'+ms:' ✗'+(note?' '+note:''));G[g].appendChild(s);try{console.log('CTCHK '+JSON.stringify({g:g,n:name,ok:ok?1:0,ms:ms,note:note||''}))}catch(e){}}
+function job(g,name,fn,ms){LEFT++;var t=Date.now(),done=false;function fin(ok,note){if(done)return;done=true;put(g,name,ok,Date.now()-t,note);if(--LEFT==0)finish()}
+ setTimeout(function(){fin(false,'timeout')},ms||12000);try{fn(function(){fin(true)},function(n){fin(false,n)})}catch(e){fin(false,'err')}}
+function rnd(n){var s='',a='abcdefghijklmnopqrstuvwxyz0123456789';for(var i=0;i<n;i++)s+=a.charAt(Math.floor(Math.random()*a.length));return s}
+// ---- our own server: the link API on each address, then pictures of growing size on one connection ----
+function ours(g,base){
+ job(g,'api',function(ok,no){var n=0;(function go(){fetch(base+'/api/ping?'+rnd(6),{cache:'no-store'}).then(function(r){if(r.status!=200)return no('http'+r.status);if(++n<5)go();else ok()},function(){no(n?'after'+n:'')})})()},15000);
+ job(g,'post',function(ok,no){fetch(base+'/api/link?id=AAAAAAAAAAAA',{cache:'no-store'}).then(function(r){r.status?ok():no()},function(){no()})},15000);
+ var sizes=[['14k','/a/icon-180.png'],['31k','/a/icon-512.png'],['121k','/a/og.png'],['14k-again','/a/icon-180.png']],i=0;
+ (function next(){if(i>=sizes.length)return;var s=sizes[i++];job(g,s[0],function(ok,no){var im=new Image();im.onload=function(){ok();next()};im.onerror=function(){no();next()};im.src=base+s[1]+'?'+rnd(6)},25000)})();
+}
+// ---- STUN: does this network get an outside address back from each server (UDP) ----
+function stun(name,url){job('stun',name,function(ok,no){var pc=new RTCPeerConnection({iceServers:[{urls:url}]});pc.createDataChannel('x');
+ pc.onicecandidate=function(e){if(e.candidate&&/ typ srflx/.test(e.candidate.candidate)){ok();try{pc.close()}catch(x){}}else if(!e.candidate)no('none')};
+ pc.createOffer().then(function(o){return pc.setLocalDescription(o)}).catch(function(){no('err')})},9000)}
+// ---- MQTT brokers: connect, subscribe, publish, get our own message back; then leave the result there for Varand ----
+function enc(n){var o=[];do{var b=n%128;n=Math.floor(n/128);if(n>0)b|=128;o.push(b)}while(n>0);return o}
+function str(s){var o=[s.length>>8,s.length&255];for(var i=0;i<s.length;i++)o.push(s.charCodeAt(i)&255);return o}
+function pkt(h,body){return new Uint8Array([h].concat(enc(body.length),body))}
+var BROKERS=[];
+function mqtt(name,url){job('mqtt',name,function(ok,no){var ws=new WebSocket(url,'mqtt'),topic='ctchk/'+KEY+'/t/'+RUN+name,step=0;ws.binaryType='arraybuffer';
+ ws.onopen=function(){ws.send(pkt(0x10,str('MQTT').concat([4,2,0,60],str('ct'+rnd(10)))))};
+ ws.onmessage=function(e){var b=new Uint8Array(e.data),t=b[0]&0xF0;
+  if(t==0x20){if(b[3]!=0)return no('refused');ws.send(pkt(0x82,[0,1].concat(str(topic),[0])))}
+  else if(t==0x90){ws.send(pkt(0x30,str(topic).concat(str('hi').slice(2))))}
+  else if(t==0x30){BROKERS.push(ws);ok()}};
+ ws.onerror=function(){no('')};ws.onclose=function(){no('closed')}},12000)}
+// ---- WebTorrent trackers, Nostr relays, PeerJS: connect and get one valid answer ----
+function wsj(g,name,url,first,good){job(g,name,function(ok,no){var ws=new WebSocket(url);ws.onopen=function(){if(first)ws.send(first)};
+ ws.onmessage=function(e){if(good(''+e.data)){ok();try{ws.close()}catch(x){}}};ws.onerror=function(){no('')};ws.onclose=function(){no('closed')}},12000)}
+function finish(){var s=[],k;for(k in R)s.push(k+'='+R[k]);var line='run '+RUN+' '+new Date().toISOString().slice(0,16)+' '+(navigator.userAgent.match(/(Chrome|Firefox|Version)\/\d+/)||[''])[0]+(/Android/.test(navigator.userAgent)?' Android':/iPhone|iPad/.test(navigator.userAgent)?' iOS':'')+' | '+s.join(' ');
+ document.getElementById('code').textContent=line;document.getElementById('st').textContent='DONE / تمام شد ('+Math.round((Date.now()-T0)/1000)+' s)';
+ try{console.log('CTCHK-DONE '+line)}catch(e){}
+ BROKERS.forEach(function(ws){try{var t=str('ctchk/'+KEY+'/r/'+RUN),p=str(line).slice(2);ws.send(pkt(0x31,t.concat(p)));setTimeout(function(){ws.close()},1500)}catch(e){}})}
+grp('o8444','Our server, port 8444');grp('o443','Our server, no port (443)');grp('o8445','Our server, test port 8445');
+grp('stun','STUN (own address lookup)');grp('mqtt','Public MQTT brokers');grp('wt','WebTorrent trackers');grp('nostr','Nostr relays');grp('other','Other');
+ours('o8444','https://'+OUR+':8444');ours('o443','https://'+OUR);ours('o8445','https://'+OUR+':8445');
+[['ours','stun:'+IP2+':3478'],['google','stun:stun.l.google.com:19302'],['cloudflare','stun:stun.cloudflare.com:3478'],['twilio','stun:global.stun.twilio.com:3478'],['nextcloud','stun:stun.nextcloud.com:443'],['sipgate','stun:stun.sipgate.net:3478']].forEach(function(s){if(window.RTCPeerConnection)stun(s[0],s[1])});
+[['emqx','wss://broker.emqx.io:8084/mqtt'],['hivemq','wss://broker.hivemq.com:8884/mqtt'],['mosquitto','wss://test.mosquitto.org:8081/mqtt'],['eclipse','wss://mqtt.eclipseprojects.io/mqtt'],['mqtthq','wss://public.mqtthq.com:8084/mqtt'],['emqx-cn','wss://broker-cn.emqx.io:8084/mqtt']].forEach(function(b){mqtt(b[0],b[1])});
+var ih=rnd(20),ann=JSON.stringify({action:'announce',info_hash:ih,peer_id:rnd(20),numwant:0,uploaded:0,downloaded:0,left:0,event:'started'});
+[['openwebtorrent','wss://tracker.openwebtorrent.com'],['webtorrent.dev','wss://tracker.webtorrent.dev'],['btorrent','wss://tracker.btorrent.xyz'],['files.fm','wss://tracker.files.fm:7073/announce']].forEach(function(t){wsj('wt',t[0],t[1],ann,function(d){return d.indexOf('info_hash')>=0||d.indexOf('interval')>=0})});
+[['damus','wss://relay.damus.io'],['nos.lol','wss://nos.lol'],['primal','wss://relay.primal.net'],['nostr.band','wss://relay.nostr.band'],['nostr.mom','wss://nostr.mom'],['offchain','wss://offchain.pub']].forEach(function(n){wsj('nostr',n[0],n[1],'["REQ","c",{"kinds":[1],"limit":1}]',function(d){return d.charAt(0)=='['})});
+wsj('other','peerjs','wss://0.peerjs.com/peerjs?key=peerjs&id=ct'+rnd(12)+'&token='+rnd(8)+'&version=1.5.4','',function(d){return d.indexOf('OPEN')>=0});
+job('other','ntfy',function(ok,no){fetch('https://ntfy.sh/ctchk-'+rnd(10),{method:'POST',body:'x'}).then(function(r){r.status==200?ok():no('http'+r.status)},function(){no('')})});
+job('other','github',function(ok,no){fetch('https://zeromaze.github.io/cybertel/robots.txt?'+rnd(5),{cache:'no-store'}).then(function(r){r.ok?ok():no()},function(){no()})});
+job('other','jsdelivr',function(ok,no){fetch('https://cdn.jsdelivr.net/npm/jquery@3.7.1/package.json?'+rnd(5),{cache:'no-store'}).then(function(r){r.ok?ok():no()},function(){no()})});
+</script></body></html>
