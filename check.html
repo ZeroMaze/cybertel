@@ -29,8 +29,8 @@ function job(g,name,fn,ms){LEFT++;var t=Date.now(),done=false;function fin(ok,no
 function rnd(n){var s='',a='abcdefghijklmnopqrstuvwxyz0123456789';for(var i=0;i<n;i++)s+=a.charAt(Math.floor(Math.random()*a.length));return s}
 // ---- our own server: the link API on each address, then pictures of growing size on one connection ----
 function ours(g,base){
- job(g,'api',function(ok,no){var n=0;(function go(){fetch(base+'/api/ping?'+rnd(6),{cache:'no-store'}).then(function(r){if(r.status!=200)return no('http'+r.status);if(++n<5)go();else ok()},function(){no(n?'after'+n:'')})})()},15000);
- job(g,'post',function(ok,no){fetch(base+'/api/link?id=AAAAAAAAAAAA',{cache:'no-store'}).then(function(r){r.status?ok():no()},function(){no()})},15000);
+ job(g,'api',function(ok,no){var n=0;(function go(){fetch(base+'/api/ping?'+rnd(6),{cache:'no-store',mode:'no-cors'}).then(function(r){if(++n<5)go();else ok()},function(){no(n?'after'+n:'')})})()},15000);
+ job(g,'post',function(ok,no){fetch(base+'/api/link?id=AAAAAAAAAAAA',{cache:'no-store',mode:'no-cors'}).then(function(r){ok()},function(){no()})},15000);
  var sizes=[['14k','/a/icon-180.png'],['31k','/a/icon-512.png'],['121k','/a/og.png'],['14k-again','/a/icon-180.png']],i=0;
  (function next(){if(i>=sizes.length)return;var s=sizes[i++];job(g,s[0],function(ok,no){var im=new Image();im.onload=function(){ok();next()};im.onerror=function(){no();next()};im.src=base+s[1]+'?'+rnd(6)},25000)})();
 }
@@ -67,6 +67,6 @@ var ih=rnd(20),ann=JSON.stringify({action:'announce',info_hash:ih,peer_id:rnd(20
 [['damus','wss://relay.damus.io'],['nos.lol','wss://nos.lol'],['primal','wss://relay.primal.net'],['nostr.band','wss://relay.nostr.band'],['nostr.mom','wss://nostr.mom'],['offchain','wss://offchain.pub']].forEach(function(n){wsj('nostr',n[0],n[1],'["REQ","c",{"kinds":[1],"limit":1}]',function(d){return d.charAt(0)=='['})});
 wsj('other','peerjs','wss://0.peerjs.com/peerjs?key=peerjs&id=ct'+rnd(12)+'&token='+rnd(8)+'&version=1.5.4','',function(d){return d.indexOf('OPEN')>=0});
 job('other','ntfy',function(ok,no){fetch('https://ntfy.sh/ctchk-'+rnd(10),{method:'POST',body:'x'}).then(function(r){r.status==200?ok():no('http'+r.status)},function(){no('')})});
-job('other','github',function(ok,no){fetch('https://zeromaze.github.io/cybertel/robots.txt?'+rnd(5),{cache:'no-store'}).then(function(r){r.ok?ok():no()},function(){no()})});
-job('other','jsdelivr',function(ok,no){fetch('https://cdn.jsdelivr.net/npm/jquery@3.7.1/package.json?'+rnd(5),{cache:'no-store'}).then(function(r){r.ok?ok():no()},function(){no()})});
+job('other','github',function(ok,no){fetch('https://zeromaze.github.io/cybertel/robots.txt?'+rnd(5),{cache:'no-store',mode:'no-cors'}).then(function(r){r.ok?ok():no()},function(){no()})});
+job('other','jsdelivr',function(ok,no){fetch('https://cdn.jsdelivr.net/npm/jquery@3.7.1/package.json?'+rnd(5),{cache:'no-store',mode:'no-cors'}).then(function(r){r.ok?ok():no()},function(){no()})});
 </script></body></html>
