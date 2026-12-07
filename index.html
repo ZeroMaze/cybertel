@@ -25,7 +25,22 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;font:16px/1.5 var(--f);color:var(--i);background:var(--bg);min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
-[lang=fa] body{font-family:"Vazirmatn","IRANSans",Tahoma,"Segoe UI","Noto Naskh Arabic",system-ui,sans-serif;line-height:1.8}
+@font-face{font-family:"CT Vazir";src:url(a/vazir.woff2) format("woff2");font-weight:400 700;font-display:swap;unicode-range:U+0020-0021,U+0028-0029,U+002C-002F,U+003A,U+0600-06FF,U+200C-200D,U+FB50-FDFF,U+FE70-FEFF,U+00AB,U+00BB,U+2026}
+[lang=fa]{--fa:"CT Vazir","Vazirmatn","Noto Sans Arabic UI","Noto Sans Arabic","Segoe UI","SF Arabic",Tahoma,sans-serif}
+[lang=fa] body{font-family:var(--fa);line-height:1.75;font-size:17px}
+[lang=fa] *{letter-spacing:0!important}
+[lang=fa] button,[lang=fa] input,[lang=fa] #pill,[lang=fa] #chat,[lang=fa] .cm{font-family:var(--fa)}
+[lang=fa] h1{font-size:28px;line-height:1.5;font-weight:700}
+[lang=fa] .sub{font-size:17.5px;line-height:1.85}
+[lang=fa] .btn{font-size:18.5px;font-weight:700}[lang=fa] .btn.sm{font-size:17px}
+[lang=fa] .how b{font-size:17.5px}[lang=fa] .how span{font-size:15.5px;line-height:1.75}
+[lang=fa] .note,[lang=fa] footer,[lang=fa] footer button{font-size:14px}
+[lang=fa] #pill{font-size:15.5px;line-height:1.6}[lang=fa] #pill i{margin-top:7px}
+[lang=fa] #ava h2{font-size:23px}[lang=fa] #ava p{font-size:16.5px;line-height:1.8}
+[lang=fa] #bar b{font-size:12.5px;font-weight:500}
+[lang=fa] .cm{font-size:16px;line-height:1.7}[lang=fa] #chi{font-size:16.5px}
+[lang=fa] #lb{font-size:16px}[lang=fa] #lm button[lang=fa]{font-family:var(--fa);font-size:17px}
+[lang=fa] #det{font-size:14px}
 [hidden]{display:none!important}
 svg.ic{width:1.5em;height:1.5em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 button,input{font:inherit;color:inherit}
@@ -45,7 +60,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:14p
 main{flex:1;display:flex;flex-direction:column;align-items:center;padding:8px 20px 20px;max-width:1040px;width:100%;margin:0 auto}
 .card{width:100%;max-width:460px;text-align:center;margin-top:3vh}
 h1{font-size:30px;line-height:1.18;margin:0 0 12px;color:var(--n);letter-spacing:-.015em;font-weight:800;text-wrap:balance}
-[lang=fa] h1,[lang=hy] h1{letter-spacing:0;line-height:1.4;font-size:27px;font-weight:700}
+[lang=hy] h1{letter-spacing:0;line-height:1.4;font-size:27px;font-weight:700}
 p{margin:0 0 14px}
 .sub{color:var(--m);font-size:17px;text-wrap:pretty}
 #home{width:100%;padding-top:18px}
