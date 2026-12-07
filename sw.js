@@ -12,7 +12,7 @@ self.addEventListener('push', function (e) {
   var d = {}; try { d = e.data ? e.data.json() : {}; } catch (x) { }
   // always show something: a browser that receives a push and shows nothing may cancel the subscription
   e.waitUntil(kv(d.id || '').then(function (L) {
-    return self.registration.showNotification('CyberTel+', { body: (d.k == 'msg' ? L.m : L.j) || L.b || 'CyberTel+', icon: SCOPE + 'a/icon-192.png', badge: SCOPE + 'a/icon-192.png', tag: 'ct-' + (d.id || '') + (d.k || ''), renotify: true, data: { u: L.u || SCOPE, id: d.id || '' } });
+    return self.registration.showNotification('CyberTel+', { body: (d.k == 'msg' ? L.m : L.j) || L.b || 'CyberTel+', icon: SCOPE + 'a/icon-192.png', badge: SCOPE + 'a/badge-96.png', tag: 'ct-' + (d.id || '') + (d.k || ''), renotify: true, data: { u: L.u || SCOPE, id: d.id || '' } });
   }));
 });
 self.addEventListener('notificationclick', function (e) {
