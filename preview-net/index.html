@@ -205,7 +205,7 @@ footer button{text-decoration:underline;color:var(--m);font-size:12.5px;min-heig
 <footer id="ft"><span data-t="priv"></span> <button id="pm" data-t="more"></button><p id="pd" hidden data-t="privMore" style="margin-top:8px"></p><noscript><p>Free video and voice calls that work on weak internet. Nothing to install, no sign-up.</p></noscript></footer>
 <div id="sheet" hidden><div class="sh"><h2 id="sht"></h2><div id="shb"></div><button class="btn sm alt" id="shx" data-t="instNo"></button></div></div>
 <section id="call" hidden>
-<video id="rv" playsinline autoplay></video>
+<video id="rv" playsinline autoplay></video><audio id="sa" autoplay playsinline hidden></audio>
 <div id="ava" class="wait"><div class="orb"><svg class="ic"><use href="#i-tel"/></svg></div><div><h2 id="at"></h2><p id="as"></p></div></div>
 <video id="sv" playsinline autoplay muted hidden></video>
 <div id="ctop"><button id="pill" aria-live="polite"><i></i><span id="pl"></span></button><div id="tm" hidden>0:00</div></div>
@@ -264,7 +264,7 @@ function api(path,body,ms){var n=0;function go(){var base=CFG.api[(apiI+n)%CFG.a
   function(e){clearTimeout(tm);if(++n<CFG.api.length)return go();throw e})}return go()}
 // ---- the call engine (media, call setup, indicators, chat) is a second file, fetched only when a link is open ----
 var ENG=null,engQ=[],engS=0;
-function engLoad(cb){if(ENG){if(cb)cb();return}if(cb)engQ.push(cb);if(engS)return;engS=1;var s=D.createElement('script');s.src=(PAGES?'':'/')+'a/call.js?v=388bb2728f';
+function engLoad(cb){if(ENG){if(cb)cb();return}if(cb)engQ.push(cb);if(engS)return;engS=1;var s=D.createElement('script');s.src=(PAGES?'':'/')+'a/call.js?v=0f1f6ae801';
  function bad(){engS=0;var had=engQ.length;engQ=[];if(s.parentNode)s.parentNode.removeChild(s);if(had){S.perr='e_engine';$('jv').disabled=$('ja').disabled=false;render()}}
  s.onload=function(){if(!W.CTE)return bad();ENG=W.CTE(X);var q=engQ;engQ=[];q.forEach(function(f){f()})};s.onerror=bad;D.head.appendChild(s)}
 function callJoin(v){S.perr='';if(!TUN)tunProbe();$(v?'jv':'ja').disabled=true;engLoad(function(){$('jv').disabled=$('ja').disabled=false;ENG.join(v)})}

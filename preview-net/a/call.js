@@ -53,12 +53,12 @@ function mpIn(e){if(typeof e!='string'||e.length<40||e.length>40000||gone||!key)
  unseal(e).then(function(o){if(seen[k]){REJ.dup++;return}seen[k]=1;mq=mq.then(function(){return route(o)}).catch(function(x){dbg({k:'err',e:''+x})})},function(){REJ.bad++})}
 // "hi" finds the other side. A session counts as present only after it has echoed OUR fresh session id (r), so an old
 // recorded message proves nothing; every later message must carry both session ids.
-function hi(){if(gone||hiT)return;hiT=setTimeout(function(){hiT=0;if(!gone)send({t:'hi',r:peerN,cl:CL,low:!!LOW},1)},120)}
+function hi(){if(gone||hiT)return;hiT=setTimeout(function(){hiT=0;if(!gone)send({t:'hi',r:peerN,cl:CL,low:!!LOW,sb:sbOff?0:1},1)},120)}
 function route(o){if(!o||gone||o.p==pid&&o.n==myN)return;
- if(o.t=='hi'){preIce();if(o.r!=myN){if(Date.now()-(hiAt[o.n]||0)>1000){hiAt[o.n]=Date.now();send({t:'hi',r:o.n,cl:CL,low:!!LOW},1)}return}
+ if(o.t=='hi'){preIce();if(o.r!=myN){if(Date.now()-(hiAt[o.n]||0)>1000){hiAt[o.n]=Date.now();send({t:'hi',r:o.n,cl:CL,low:!!LOW,sb:sbOff?0:1},1)}return}
   if(o.n==peerN){peerSeen=Date.now();return}
   if(S.peer&&o.p!=peerPid&&(live()?Date.now()-peerAt<4000:Date.now()-peerSeen<8000)){send({t:'full',r:o.n},1);return}
-  peerPid=o.p;peerN=o.n;peerSeen=Date.now();peerInfo=o;S.role=pid+myN<o.p+o.n?'a':'b';closePc();send({t:'hi',r:o.n,cl:CL,low:!!LOW},1);return peerIn()}
+  peerPid=o.p;peerN=o.n;peerSeen=Date.now();peerInfo=o;S.role=pid+myN<o.p+o.n?'a':'b';closePc();sbClose();sbTry=0;send({t:'hi',r:o.n,cl:CL,low:!!LOW,sb:sbOff?0:1},1);return peerIn()}
  if(o.t=='full'){if(o.r==myN&&!live()){gone=true;hang(1);fail('e_full')}return}
  if(o.r!=myN||o.n!=peerN){REJ.old++;return}
  peerSeen=Date.now();if(DBG)dbg({k:'rx',t:o.t,e:o.e});if(o.t=='bye')return peerOut('bye');if(o.t=='m')return chatIn(o,0);if(o.t=='k')return chatAck(o.i);return onMsg(o)}
@@ -113,18 +113,61 @@ function getIce(){if(ICE)return Promise.resolve();if(iceP)return iceP.then(funct
 var iceP=null,iceAt=0;function preIce(){if(gone||iceP||creds()||!srv.up||!S.id||Date.now()-iceAt<20000)return;iceAt=Date.now();iceP=api('/api/ice',{id:S.id,pid:pid},5000).then(function(r){iceP=null;if(!gone&&r.s==200&&r.j.ice&&r.j.ice.some(function(x){return x.k})&&!creds())ICE=r.j;dbg({k:'preice',ok:creds()})},function(){iceP=null})}
 function peerIn(){if(!S.peer){if(!tPeer)tPeer=Date.now();try{N.vibrate&&N.vibrate([90,70,90])}catch(e){}if(D.hidden)D.title=t('joined')+' | CyberTel+'}S.peer=true;S.st='';fails=0;paint();chatFlush();if(S.role=='a')return build(0)}
 function live(){var s=pc?pc.iceConnectionState:'';return s=='connected'||s=='completed'}
-function addT(tk){if(!rs){rs=new MediaStream()}rs.getTracks().forEach(function(x){if(x.kind==tk.kind)rs.removeTrack(x)});rs.addTrack(tk);var v=$('rv');if(v.srcObject!==rs)v.srcObject=rs;v.muted=!spkOn;var p=v.play();if(p&&p.catch)p.catch(function(){})}
-function peerOut(why){S.peer=false;peerPid=peerN='';S.st='left';closePc();everConn=false;paint()}
+
+// ---- standby (preview): a second, audio-only connection through our relay. Both sides send the microphone on both
+// ("hot"), so the receiver alone decides which copy to play and a switch needs no message over a path that may be dead.
+// One rule for both connections: no sound packets on a path for a while = that path is dead. Playback moves to the other
+// copy after 0.9 s; the primary is repaired by the normal recovery (2 s); playback returns after 2 s of clean primary.
+// ?sb=0 off, ?sb=1 forced on. Default on, except iPhone/iPad (not checked there yet), weak devices, a TCP relay path, or
+// a line or device that cannot keep up (then it closes itself and the call carries on as a single connection).
+var IOS=/iP(hone|ad|od)/.test(UA)||(/Macintosh/.test(UA)&&N.maxTouchPoints>1),SBQ=Q.get('sb'),sbOff=SBQ=='0'||(SBQ!='1'&&(IOS||LOW)),
+ sb=null,sbE=0,sbT=0,sbTry=0,sbIn=0,sbPk=0,pPk=0,pIn=0,pRun=0,sbUse=false,sbPoll=0,sbWhy='',sbCq=[],sbEarly={},sbRd=false,sbOkAt=0;
+function sbWant(){return !sbOff&&!gone&&S.peer&&peerInfo.sb==1&&creds()&&(SBQ=='1'||!(P.cpu||P.path=='tcp'||P.path=='tls'||(P.av&&P.av<100)))}
+function sbKick(){clearTimeout(sbT);sbT=0;if(S.role!='a'||sb||sbTry>=3||!sbWant())return;sbT=setTimeout(sbMake,2000)}
+function sbPc(){var l=[];((ICE&&ICE.ice)||[]).forEach(function(x){if(x.k=='udp')l.push({urls:x.urls,username:x.username,credential:x.credential})});
+ var p=new RTCPeerConnection({iceServers:l,iceTransportPolicy:S.role=='a'||FORCE?'relay':'all',bundlePolicy:'max-bundle'}),e0=sbE;sb=p;sbRd=false;sbCq=[];sbIn=0;sbPk=0;sbOkAt=0;
+ p.onicecandidate=function(e){if(p===sb&&e.candidate&&e.candidate.candidate)send({t:'sc',e:e0,c:[e.candidate.toJSON?e.candidate.toJSON():e.candidate]})};
+ p.ontrack=function(e){if(p!==sb)return;var a=$('sa');a.srcObject=new MediaStream([e.track]);a.muted=true;var x=a.play();if(x&&x.catch)x.catch(function(){})};
+ p.oniceconnectionstatechange=function(){if(p!==sb)return;var s=p.iceConnectionState;dbg({k:'sbice',s:s});if(s=='connected'||s=='completed'){sbTry=0;if(!sbOkAt)sbOkAt=Date.now()}else if(s=='failed')sbDrop('failed')};
+ setTimeout(function(){if(p===sb&&!sbOkAt)sbDrop('timeout')},12000);
+ if(!sbPoll)sbPoll=setInterval(sbCheck,250);return p}
+function sbMake(){sbT=0;if(sb||!sbWant())return;sbTry++;sbE++;var p=sbPc();p.addTransceiver(aTrack||'audio',{direction:'sendrecv'});
+ p.createOffer().then(function(o){return p.setLocalDescription(o)}).then(function(){if(p===sb)send({t:'so',e:sbE,sdp:p.localDescription})}).catch(function(){sbDrop('offer')})}
+function sbMunge(d){d=munge(d);return{type:d.type,sdp:d.sdp.replace(/maxaveragebitrate=\d+/,'maxaveragebitrate=20000')}}
+function sbAdd(p,c){if(sbRd)p.addIceCandidate(c).catch(function(){});else sbCq.push(c)}
+function sbMsg(o){
+ if(o.t=='so'){if(sbOff||gone||!S.peer||!(SBQ=='1'||!P.cpu))return;sbClose();sbE=o.e;var p=sbPc(),early=sbEarly[o.e]||[];sbEarly={};
+  return p.setRemoteDescription(sbMunge(o.sdp)).then(function(){if(p!==sb)return;sbRd=true;p.getTransceivers().forEach(function(tr){tr.direction='sendrecv';tr.sender.replaceTrack(aTrack)});early.concat(sbCq).forEach(function(c){p.addIceCandidate(c).catch(function(){})});sbCq=[];return p.createAnswer()})
+   .then(function(a){if(p===sb&&a)return p.setLocalDescription(a)}).then(function(){if(p===sb)send({t:'sa',e:sbE,sdp:p.localDescription})}).catch(function(){sbDrop('answer')})}
+ if(o.t=='sc'&&o.e>sbE){var q=sbEarly[o.e]=sbEarly[o.e]||[];[].concat(o.c).forEach(function(c){q.push(c)});return}
+ if(o.e!=sbE||!sb)return;var p=sb;
+ if(o.t=='sa'){if(p.signalingState!='have-local-offer')return;return p.setRemoteDescription(sbMunge(o.sdp)).then(function(){sbRd=true;sbCq.forEach(function(c){p.addIceCandidate(c).catch(function(){})});sbCq=[]}).catch(function(){})}
+ if(o.t=='sc')[].concat(o.c).forEach(function(c){sbAdd(p,c)})}
+function sbClose(){clearTimeout(sbT);sbT=0;if(sb){var p=sb;sb=null;p.onicecandidate=p.ontrack=p.oniceconnectionstatechange=null;try{p.close()}catch(e){}}sbRd=false;sbIn=0;sbPk=0;sbOkAt=0;if(sbUse)sbPlay(false);var a=$('sa');if(a)a.srcObject=null}
+function sbDrop(why){sbWhy=why;dbg({k:'sbdrop',why:why});sbClose();if(S.role=='a'&&!gone&&S.peer)sbT=setTimeout(sbKick,why=='weak'?60000:15000)}
+function sbPlay(on){sbUse=on;var v=$('rv'),a=$('sa');v.muted=!spkOn||on;a.muted=!spkOn||!on;if(a.setSinkId&&v.sinkId&&a.sinkId!==v.sinkId)a.setSinkId(v.sinkId).catch(function(){});if(on){var x=a.play();if(x&&x.catch)x.catch(function(){})}dbg({k:'sbuse',on:on})}
+function rxN(p){var r=p&&p.getReceivers().filter(function(x){return x.track&&x.track.kind=='audio'})[0];if(!r||!r.getStats)return Promise.resolve(-1);return r.getStats().then(function(st){var n=-1;st.forEach(function(x){if(x.type=='inbound-rtp')n=x.packetsReceived||0});return n},function(){return -1})}
+function sbCheck(){if(gone||!sb){if(sbUse)sbPlay(false);if(sbPoll&&!sb){clearInterval(sbPoll);sbPoll=0}return}
+ Promise.all([rxN(pc),rxN(sb)]).then(function(n){var t=Date.now();
+  if(n[0]>pPk){pPk=n[0];pIn=t;if(pIn>lastAin)lastAin=pIn}else if(n[0]>=0&&n[0]<pPk)pPk=n[0];
+  if(n[1]>sbPk){sbPk=n[1];sbIn=t}
+  var pOk=t-pIn<900,sOk=sbIn&&t-sbIn<500;if(!pOk)pRun=0;else if(!pRun)pRun=t;
+  if(!sbUse&&!pOk&&sOk)sbPlay(true);else if(sbUse&&((pOk&&t-pRun>2000)||(!sOk&&pOk)))sbPlay(false);
+  if(sbOkAt&&t-sbOkAt>8000&&(!sbIn||t-sbIn>6000)&&pOk)sbDrop('silent');
+  else if(SBQ!='1'&&(P.cpu||(P.av&&P.av<100)))sbDrop('weak')})}
+function addT(tk){if(!rs){rs=new MediaStream()}rs.getTracks().forEach(function(x){if(x.kind==tk.kind)rs.removeTrack(x)});rs.addTrack(tk);var v=$('rv');if(v.srcObject!==rs)v.srcObject=rs;v.muted=!spkOn||sbUse;var p=v.play();if(p&&p.catch)p.catch(function(){})}
+function peerOut(why){S.peer=false;peerPid=peerN='';S.st='left';closePc();sbClose();sbTry=0;everConn=false;paint()}
 function servers(){var l=[],f=FORCE=='1'?'udp':FORCE;if(!f)l.push({urls:STUN.map(function(x){return'stun:'+x})});((ICE&&ICE.ice)||[]).forEach(function(s){if(s.k&&(f?s.k==f:(s.k=='udp'||mode=='all')))l.push({urls:s.urls,username:s.username,credential:s.credential})});return l}
 var oldPc=null,oldT=0,pend=[],lastAin=0,silN=0,silAt=0,rbT=0;
+function oldIce(){var o=this,s=o.iceConnectionState;if(o!==oldPc)return;dbg({k:'oldice',s:s});if((s=='connected'||s=='completed')&&S.peer&&!gone&&!live()){lastAin=Date.now();clearTimeout(rbT);rbT=0;tBuild=0;if(S.role=='a')build(0);else send({t:'need',hard:1,m:mode,s:1})}}
 function dropOld(){clearTimeout(oldT);oldT=0;if(oldPc){try{oldPc.close()}catch(e){}oldPc=null}}
-function closePc(keep){timers.forEach(clearTimeout);timers=[];clearTimeout(cbT);cbT=0;cb=[];pend=[];clearTimeout(rbT);rbT=0;if(dc){dc.onmessage=dc.onopen=null;try{dc.close()}catch(e){}}if(pc){pc.onicecandidate=pc.ontrack=pc.oniceconnectionstatechange=null;if(keep){dropOld();oldPc=pc;oldT=setTimeout(dropOld,15000)}else try{pc.close()}catch(e){}}if(!keep)dropOld();pc=dc=aTr=vTr=null;cq=[];rdSet=false;P={};peerRep=null;hist=[];vSent=false}
+function closePc(keep){timers.forEach(clearTimeout);timers=[];clearTimeout(cbT);cbT=0;cb=[];pend=[];clearTimeout(rbT);rbT=0;if(dc){dc.onmessage=dc.onopen=null;try{dc.close()}catch(e){}}if(pc){pc.onicecandidate=pc.ontrack=pc.oniceconnectionstatechange=null;if(keep&&pc.ok){dropOld();oldPc=pc;oldPc.oniceconnectionstatechange=oldIce;oldT=setTimeout(dropOld,60000)}else try{pc.close()}catch(e){}}if(!keep)dropOld();pc=dc=aTr=vTr=null;cq=[];rdSet=false;P={};peerRep=null;hist=[];vSent=false}
 function mkPc(){closePc(everConn&&!gone);tBuild=Date.now();connAt=0;
  pc=new RTCPeerConnection({iceServers:servers(),iceTransportPolicy:FORCE?'relay':'all',bundlePolicy:'max-bundle'});var me=pc,e0=ep;
  var nb=0;pc.onicecandidate=function(e){if(e.candidate&&e.candidate.candidate){var cc=e.candidate.candidate,m=cc.match(/ (\d+\.\d+\.\d+\.\d+) \d+ typ (host|srflx|relay)/);if(m){if(m[2]=='srflx')farCheck(m[1]);candSeen(m[1],m[2])}else if(/ typ host/.test(cc))CAND.h++;cb.push(e.candidate.toJSON?e.candidate.toJSON():e.candidate);if(!cbT)cbT=setTimeout(function(){cbT=0;var x=cb;cb=[];if(me===pc)send({t:'c',e:e0,c:x})},nb++?250:60)}};
  pc.ontrack=function(e){if(oldPc)pend.push(e.track);else addT(e.track)};
  pc.oniceconnectionstatechange=function(){if(me!==pc)return;var s=pc.iceConnectionState;dbg({k:'ice',s:s,ms:Date.now()-tBuild});
-  if(s=='connected'||s=='completed'){if(!connAt){connAt=Date.now();if(!tConn)tConn=connAt;everConn=true;fails=0;S.st='';later(startVideo,5000);att(1)}lastAin=Date.now();silN=0;if(pend.length){pend.forEach(addT);pend=[]}dropOld();clearTimeout(rT);rT=0;hardN=0;paint()}
+  if(s=='connected'||s=='completed'){pc.ok=1;sbKick();if(!connAt){connAt=Date.now();if(!tConn)tConn=connAt;everConn=true;fails=0;S.st='';later(startVideo,5000);att(1)}lastAin=Date.now();silN=0;if(pend.length){pend.forEach(addT);pend=[]}dropOld();clearTimeout(rT);rT=0;hardN=0;paint()}
   else if(s=='disconnected'){later(function(){if(me===pc&&pc.iceConnectionState=='disconnected')recover(0)},DISC);paint()}
   else if(s=='failed')recover(1)};
  dc=pc.createDataChannel('s',{negotiated:true,id:0});dc.onmessage=function(e){var o;try{o=JSON.parse(e.data)}catch(x){return}if(o.m)chatIn(o.m,1);else if(o.k)chatAck(o.k);else if(o.r){peerRep=o.r;peerAt=Date.now()}else if(o.bye)peerOut('bye');else if(o.st){peerSt=o.st;paint()}};
@@ -151,6 +194,7 @@ function build(restart){if(!S.peer)return Promise.resolve();
  if(S.video){vTr=pc.addTransceiver('video',{direction:'sendrecv'});prefs()}
  return pc.createOffer().then(function(o){return pc.setLocalDescription(o)}).then(function(){return send({t:'o',e:ep,m:mode,sdp:pc.localDescription})})}).catch(function(e){dbg({k:'err',e:'offer '+e})})}
 function onMsg(o){
+ if(o.t=='so'||o.t=='sa'||o.t=='sc')return sbMsg(o);
  if(o.t=='need'){if(S.role=='a'&&Date.now()-tBuild>2500&&(o.s||!live())){if(o.m)mode=o.m;return build(o.hard?0:1)}return}
  if(o.t=='o'){if(o.ir&&(!pc||o.e!=ep||pc.signalingState=='closed')){send({t:'need',hard:1});return}var p=Promise.resolve();
   if(!o.ir){ep=o.e;if(o.m)mode=o.m;if(!creds())ICE=null;p=getIce().then(function(){mkPc()})}
@@ -193,10 +237,10 @@ $('bc').onclick=function(){if(camOn){camOn=false;stopVideo('',0);if(vTrack){vTra
 $('bs').onclick=function(){if(!camOn)return;var f=facing=='user'?'environment':'user',old=vTrack;if(old)old.stop();
  N.mediaDevices.getUserMedia({video:{width:{ideal:VW},height:{ideal:VH},frameRate:{ideal:24,max:30},facingMode:{ideal:f}}}).then(function(s){facing=f;vTrack=s.getVideoTracks()[0];if(vTr&&vSent)vTr.sender.replaceTrack(vTrack).catch(function(){});paint()},function(){camOn=false;vTrack=null;stopVideo('',0)})};
 var outs=[],outI=0;
-$('bk').onclick=function(){var v=$('rv');if(v.setSinkId&&outs.length>1&&spkOn){outI=(outI+1)%outs.length;if(outI){v.setSinkId(outs[outI].deviceId).catch(function(){});return paint()}v.setSinkId(outs[0].deviceId).catch(function(){})}spkOn=!spkOn;v.muted=!spkOn;paint()};
+$('bk').onclick=function(){var v=$('rv');if(v.setSinkId&&outs.length>1&&spkOn){outI=(outI+1)%outs.length;if(outI){v.setSinkId(outs[outI].deviceId).catch(function(){});return paint()}v.setSinkId(outs[0].deviceId).catch(function(){})}spkOn=!spkOn;v.muted=!spkOn;sbPlay(sbUse);paint()};
 $('bh').onclick=function(){try{delete SS['cti'+S.id]}catch(e){}hang(0);fail('ended','i-end')};
 $('pill').onclick=function(){if(S.st=='cap'){capped=false;S.st='';api('/api/ice',{id:S.id,pid:pid,again:1}).then(function(r){if(r.s==200)ICE=r.j;if(S.role=='a')build(0);else send({t:'need',hard:1})});return paint()}$('det').hidden=!$('det').hidden;paint()};
-function hang(silent){att(0);chOpen=false;$('chat').hidden=true;if(S.peer&&myN)send({t:'bye'});gone=true;clearTimeout(beatT);var old=paths,su=srv.up;paths=[];srv.up=false;sq.then(function(){old.forEach(closeP)});S.peer=false;peerPid=peerN='';if(dc&&dc.readyState=='open')try{dc.send('{"bye":1}')}catch(e){}closePc();clearInterval(statT);statT=0;
+function hang(silent){att(0);chOpen=false;$('chat').hidden=true;if(S.peer&&myN)send({t:'bye'});gone=true;clearTimeout(beatT);var old=paths,su=srv.up;paths=[];srv.up=false;sq.then(function(){old.forEach(closeP)});S.peer=false;peerPid=peerN='';if(dc&&dc.readyState=='open')try{dc.send('{"bye":1}')}catch(e){}closePc();sbClose();sbTry=0;clearInterval(statT);statT=0;
  if(ls)ls.getTracks().forEach(function(x){x.stop()});if(vTrack)vTrack.stop();ls=aTrack=vTrack=rs=null;camOn=false;micOn=true;$('rv').srcObject=null;$('sv').srcObject=null;tConn=0;everConn=false;ep=0;ICE=null;mode='udp';fails=0;hardN=0;clearTimeout(rT);rT=0;
  if(pid&&su)api('/api/leave',{id:S.id,pid:pid}).catch(function(){});if(wl){try{wl.release()}catch(e){}wl=null}}
 W.addEventListener('pagehide',function(){att(0,1);if(pid&&!gone&&srv.up&&S.view=='call'&&N.sendBeacon)N.sendBeacon(CFG.api[X.apiI()]+'/api/leave',JSON.stringify({id:S.id,pid:pid}))});
@@ -276,7 +320,7 @@ function minute(){if(!connAt)return;var k=status()[0];if(!minAcc)minAcc={rtt:[],
   b.min=minN++;b.rtt=Math.round(a.rtt[a.rtt.length>>1]);b.li=rd(a.li/a.n);b.lo=rd(a.lo/a.n);b.c=rd(a.c/a.n);b.ak=Math.round(a.ak/a.n);b.vk=Math.round(a.vk/a.n);b.fz=a.fz;b.ind=top;b.br=BR;b.dev=LOW?'lite':PHONE?'phone':'desktop';b.lang=X.lng();minAcc=null}
  api('/api/q',b).then(function(r){if(r.s!=200)return;if(ICE)ICE.relayVideo=r.j.relayVideo;if(r.j.relayLeft===0&&onRelay()&&!capped){capped=true;S.st='cap';closePc();paint()}},function(){})}
 function dbg(o){if(!DBG)return;o.at=Date.now();o.role=S.role;o.up=nUp();if(DBG=='log'){try{console.log('CTDBG '+JSON.stringify(o))}catch(e){}return}try{fetch(CFG.api[X.apiI()]+'/api/dbg?tag='+encodeURIComponent(DBG),{method:'POST',body:JSON.stringify(o)}).catch(function(){})}catch(e){}}
-if(CFG.dbg)W.__ct={S:S,st:status,P:function(){return P},peer:function(){return peerRep},v:function(){return{sent:vSent,step:vStep,why:vWhy,a:ABR[aIdx],mode:mode,ep:ep,far:far}},set:function(k,v){if(k=='far')far=v;paint()},mp:function(){return paths.map(function(p){return[p.c,p.u,p.up]})},rej:REJ,sent:SENT,inj:function(e){mpIn(e)},ses:function(){return[myN,peerN,S.role,srv.up]},chat:function(){return CH},say:function(x){$('chi').value=x;chSend()},kill:function(){if(pc){pc.onicecandidate=pc.oniceconnectionstatechange=null;try{pc.close()}catch(e){}}}};
+if(CFG.dbg)W.__ct={sb:function(){return{off:sbOff,on:!!sb,ice:sb?sb.iceConnectionState:'',use:sbUse,why:sbWhy,tries:sbTry}},S:S,st:status,P:function(){return P},peer:function(){return peerRep},v:function(){return{sent:vSent,step:vStep,why:vWhy,a:ABR[aIdx],mode:mode,ep:ep,far:far}},set:function(k,v){if(k=='far')far=v;paint()},mp:function(){return paths.map(function(p){return[p.c,p.u,p.up]})},rej:REJ,sent:SENT,inj:function(e){mpIn(e)},ses:function(){return[myN,peerN,S.role,srv.up]},chat:function(){return CH},say:function(x){$('chi').value=x;chSend()},kill:function(){if(pc){pc.onicecandidate=pc.oniceconnectionstatechange=null;try{pc.close()}catch(e){}}}};
 if(DBG)setTimeout(function(){var n=(performance.getEntriesByType('navigation')||[])[0]||{},t0=performance.now();fetch('/a/og.png?'+t0,{cache:'no-store'}).then(function(r){return r.arrayBuffer()}).then(function(x){return{n:x.byteLength,ms:Math.round(performance.now()-t0)}},function(e){return{err:''+e}}).then(function(big){dbg({k:'boot',ttfb:Math.round(n.responseStart),dcl:Math.round(n.domContentLoadedEventEnd),load:Math.round(n.loadEventEnd),wire:n.transferSize,body:n.decodedBodySize,proto:n.nextHopProtocol,big:big,ua:UA})})},2500);
 
 // ---- chat ----
