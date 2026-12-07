@@ -55,11 +55,11 @@ function mpIn(e){if(typeof e!='string'||e.length<40||e.length>40000||gone||!key)
 // recorded message proves nothing; every later message must carry both session ids.
 function hi(){if(gone||hiT)return;hiT=setTimeout(function(){hiT=0;if(!gone)send({t:'hi',r:peerN,cl:CL,low:!!LOW,sb:sbOff?0:1},1)},120)}
 function route(o){if(!o||gone||o.p==pid&&o.n==myN)return;
- if(o.t=='hi'){preIce();if(o.r!=myN){if(Date.now()-(hiAt[o.n]||0)>1000){hiAt[o.n]=Date.now();send({t:'hi',r:o.n,cl:CL,low:!!LOW,sb:sbOff?0:1},1)}return}
+ if(o.t=='hi'){preIce();if(DBG)dbg({k:'hi',r:o.r==myN?'me':o.r?'other':'none',known:o.n==peerN,peer:S.peer,sw:Date.now()-swapAt});if(o.r!=myN){if(Date.now()-(hiAt[o.n]||0)>1000){hiAt[o.n]=Date.now();send({t:'hi',r:o.n,cl:CL,low:!!LOW,sb:sbOff?0:1},1)}return}
   if(o.n==peerN){peerSeen=Date.now();return}
-  if(S.peer&&o.p!=peerPid&&(live()?Date.now()-peerAt<4000:Date.now()-peerSeen<8000)){send({t:'full',r:o.n},1);return}
+  if(S.peer&&o.p!=peerPid&&Date.now()-swapAt>15000&&(live()?srv.up||Date.now()-peerAt<4000:Date.now()-peerSeen<8000)){if(okc('s'))return;send({t:'full',r:o.n},1);return}   // with our server up it decides seats: wait for its swap (the newcomer says hello again)
   peerPid=o.p;peerN=o.n;peerSeen=Date.now();peerInfo=o;S.role=pid+myN<o.p+o.n?'a':'b';closePc();sbClose();sbTry=0;send({t:'hi',r:o.n,cl:CL,low:!!LOW,sb:sbOff?0:1},1);return peerIn()}
- if(o.t=='full'){if(o.r==myN&&!live()){gone=true;hang(1);fail('e_full')}return}
+ if(o.t=='full'){if(o.r==myN&&!live()&&!srv.up&&!okc('s')){gone=true;hang(1);fail('e_full')}return}   // with our server, it alone decides seats
  if(o.r!=myN||o.n!=peerN){REJ.old++;return}
  peerSeen=Date.now();if(DBG)dbg({k:'rx',t:o.t,e:o.e});if(o.t=='bye')return peerOut('bye');if(o.t=='m')return chatIn(o,0);if(o.t=='k')return chatAck(o.i);return onMsg(o)}
 // ---- the paths ----
@@ -85,14 +85,22 @@ function wsPath(p){if(gone||p.ws)return;var ws;try{ws=p.c=='m'?new WebSocket(p.u
 function closeP(p){clearTimeout(p.r);clearInterval(p.k);p.up=false;if(p.ws){var w=p.ws;p.ws=null;try{w.close()}catch(e){}}}
 // our own server: same sealed messages over HTTPS long-poll; it also hands out the relay and keeps the limits
 function post1(d,n){return api('/api/send',{id:S.id,pid:pid,d:d}).then(function(r){if(r.s==410){srv.up=false;srvJoin()}else if(r.s>=500)throw 0},function(){if(n<3&&!gone)return new Promise(function(r){setTimeout(r,800)}).then(function(){return post1(d,n+1)})})}
-function srvJoin(){if(gone||srvBusy||srv.up||!okc('s'))return;srvBusy=true;api('/api/join',{id:S.id,pid:pid},7000).then(function(r){srvBusy=false;if(gone)return;
-  if(r.s==200){srv.up=true;X.stg('room');pf=0;lastUp=Date.now();hi();poll();paint();if(r.j.peer)preIce()}
-  else if(r.s==409&&!S.peer){gone=true;hang(1);fail('e_full')}
+function devId(){try{return X.LS['ctd'+S.id]||(X.LS['ctd'+S.id]=X.rnd(16))}catch(e){return''}}
+var swapAt=0;
+function srvJoin(){if(gone||srvBusy||srv.up||!okc('s'))return;srvBusy=true;api('/api/join',{id:S.id,pid:pid,dev:devId(),tok:S.tok||'',again:S.again?1:0},9000).then(function(r){srvBusy=false;if(gone)return;
+  if(r.s==200){srv.up=true;S.again=0;X.stg('room');if(r.j.sw){swapAt=Date.now();if(S.peer){S.peer=false;peerPid=peerN='';closePc()}}pf=0;lastUp=Date.now();hi();poll();paint();if(r.j.peer)preIce()}
+  else if(r.s==409&&!S.peer){gone=true;hang(1);fail(r.j&&r.j.err=='taken'?'e_taken':'e_full',r.j&&r.j.err=='taken'?'i-tel':'')}
   else if(r.s==410||r.s==404){gone=true;hang(1);fail(r.s==410?'e_expired':'e_invalid')}
   else setTimeout(srvJoin,r.s==429?60000:8000)},function(){srvBusy=false;setTimeout(srvJoin,8000)})}
+// our seat was given to a newer session of this call (same browser reopened, or another device): stop quietly, no
+// goodbye to the other person (they keep the call), and offer to bring it back here
+function taken(){if(gone)return;if(dc){dc.onmessage=dc.onopen=null;try{dc.close()}catch(e){}dc=null}S.peer=false;gone=true;hang(1);fail('e_taken','i-tel')}
 function poll(){if(gone||polling||!srv.up)return;polling=true;api('/api/poll?id='+S.id+'&pid='+pid,null,40000).then(function(r){polling=false;if(gone)return;pf=0;
   if(r.s==410){srv.up=false;return srvJoin()}
-  if(r.s==200&&r.j.length)r.j.forEach(function(m){if(m.t=='msg')mpIn(m.d);else if(m.t=='joined'){hi();preIce()}else if(m.t=='left'&&m.why=='bye')mq=mq.then(function(){peerOut('bye')})});
+  if(r.s==200&&r.j.length)r.j.forEach(function(m){if(m.t=='msg')mpIn(m.d);else if(m.t=='joined'){hi();preIce()}else if(m.t=='left'&&m.why=='bye')mq=mq.then(function(){peerOut('bye')});
+   else if(m.t=='left'){swapAt=Date.now();hi()}
+   else if(m.t=='swap'){swapAt=Date.now();if(DBG)dbg({k:'swap'});hi()}
+   else if(m.t=='taken')taken()});
   if(r.s!=200)return setTimeout(poll,1500);poll()},function(){polling=false;if(gone)return;if(++pf>1){srv.up=false;paint();setTimeout(srvJoin,8000)}else setTimeout(poll,1500)})}
 function kick(){if(gone)return;if(srv.up)poll();else srvJoin();paths.forEach(function(p){if(p.c!='s'&&!p.ws){clearTimeout(p.r);wsPath(p)}})}
 // every few seconds while not in a live call: say hi again, notice a peer that went silent, notice that no path is open
@@ -158,7 +166,8 @@ function sbCheck(){if(gone||!sb){if(sbUse)sbPlay(false);if(sbPoll&&!sb){clearInt
 function addT(tk){if(!rs){rs=new MediaStream()}rs.getTracks().forEach(function(x){if(x.kind==tk.kind)rs.removeTrack(x)});rs.addTrack(tk);var v=$('rv');if(v.srcObject!==rs)v.srcObject=rs;v.muted=!spkOn||sbUse;var p=v.play();if(p&&p.catch)p.catch(sndBlocked)}
 var cnoT=0;function sndBlocked(e){if(e&&e.name=='NotAllowedError'){$('sndt').textContent=t('tapSnd');$('snd').hidden=false}}
 $('snd').onclick=function(){$('snd').hidden=true;[$('rv'),$('sa')].forEach(function(x){var p=x.play();if(p&&p.catch)p.catch(function(){})})};
-$('cno').onclick=function(){cnoT=0;$('cno').hidden=true;if(camOn)$('bc').click()};
+var noteT=0,noteK='';function note(k){noteK=k;noteT=Date.now()+6000;paint()}
+$('cno').onclick=function(){var n=Date.now()<noteT;cnoT=0;noteT=0;$('cno').hidden=true;if(camOn&&!n)$('bc').click()};
 function peerOut(why){S.peer=false;peerPid=peerN='';S.st='left';closePc();sbClose();sbTry=0;everConn=false;paint()}
 function servers(){var l=[],f=FORCE=='1'?'udp':FORCE;if(!f)l.push({urls:STUN.map(function(x){return'stun:'+x})});((ICE&&ICE.ice)||[]).forEach(function(s){if(s.k&&(f?s.k==f:(s.k=='udp'||mode=='all')))l.push({urls:s.urls,username:s.username,credential:s.credential})});return l}
 var oldPc=null,oldT=0,pend=[],lastAin=0,silN=0,silAt=0,rbT=0;
@@ -192,9 +201,9 @@ function munge(d){var s=d.sdp,m=s.match(/a=rtpmap:(\d+) opus\/48000\/2/i);if(!m)
  s=f?s.replace(re,line):s.replace(m[0],m[0]+'\r\n'+line);return{type:d.type,sdp:s}}
 function build(restart){if(!S.peer)return Promise.resolve();
  if(restart&&pc&&pc.signalingState=='stable'){return pc.createOffer({iceRestart:true}).then(function(o){return pc.setLocalDescription(o)}).then(function(){return send({t:'o',e:ep,ir:1,sdp:pc.localDescription})}).catch(function(){return build(0)})}
- var gap=Date.now()-tBuild;if(pc&&everConn&&gap<10000){if(!rbT)rbT=setTimeout(function(){rbT=0;if(S.peer&&!gone&&broken())build(0)},10000-gap);return Promise.resolve()}
+ var gap=Date.now()-tBuild;if(DBG)dbg({k:'build',restart:restart,gap:gap,pc:!!pc});if(pc&&everConn&&gap<10000){if(!rbT)rbT=setTimeout(function(){rbT=0;if(S.peer&&!gone&&broken())build(0)},10000-gap);return Promise.resolve()}
  return getIce().then(function(){if(!S.peer)return;ep++;mkPc();aTr=pc.addTransceiver(aTrack||'audio',{direction:'sendrecv'});aprefs();
- if(S.video){vTr=pc.addTransceiver('video',{direction:'sendrecv'});prefs()}
+ vTr=pc.addTransceiver('video',{direction:'sendrecv'});prefs();
  return pc.createOffer().then(function(o){return pc.setLocalDescription(o)}).then(function(){return send({t:'o',e:ep,m:mode,sdp:pc.localDescription})})}).catch(function(e){dbg({k:'err',e:'offer '+e})})}
 function onMsg(o){
  if(o.t=='so'||o.t=='sa'||o.t=='sc')return sbMsg(o);
@@ -226,17 +235,17 @@ W.addEventListener('online',function(){kick();if(pc&&S.peer&&pc.iceConnectionSta
 // ---- video ----
 var vSent=false,vStep=2,vMax=6,vHold=0,vWhy='',aIdx=1,ABR=[32000,24000,16000,12000],VL=[[60,10,120],[150,15,180],[300,15,270],[600,20,360],[1200,24,480],[2500,30,720]]   // kbit, fps, picture height. Steps 5-6 only on a direct path;
 function setV(){if(!vTr||!vSent)return;var s=vTr.sender,p=s.getParameters(),L=VL[vStep-1];if(!p.encodings||!p.encodings.length)p.encodings=[{}];
- var kb=L[0];if(onRelay()&&ICE&&ICE.videoKbit)kb=Math.min(kb,ICE.videoKbit);p.encodings[0].maxBitrate=kb*1000;p.encodings[0].maxFramerate=L[1];var cs=vTrack&&vTrack.getSettings?vTrack.getSettings():{},ch=Math.min(cs.width||640,cs.height||480);p.encodings[0].scaleResolutionDownBy=Math.max(1,ch/L[2]);try{p.degradationPreference='balanced'}catch(e){}
+ var kb=L[0];if(onRelay()&&ICE&&ICE.videoKbit)kb=Math.min(kb,ICE.videoKbit);p.encodings[0].maxBitrate=kb*1000;p.encodings[0].priority='low';p.encodings[0].networkPriority='low';p.encodings[0].maxFramerate=L[1];var cs=vTrack&&vTrack.getSettings?vTrack.getSettings():{},ch=Math.min(cs.width||640,cs.height||480);p.encodings[0].scaleResolutionDownBy=Math.max(1,ch/L[2]);try{p.degradationPreference='balanced'}catch(e){}
  s.setParameters(p).catch(function(){})}
-function setA(){if(!aTr)return;var s=aTr.sender,p=s.getParameters();if(!p.encodings||!p.encodings.length)return;p.encodings[0].maxBitrate=ABR[aIdx];s.setParameters(p).catch(function(){})}
-function startVideo(){if(!vTr||!camOn||!vTrack||vSent||Date.now()<vHold||!videoOk())return;vTr.sender.replaceTrack(vTrack).then(function(){vSent=true;vWhy='';setV();tell();paint()}).catch(function(){})}
+function setA(){if(!aTr)return;var s=aTr.sender,p=s.getParameters();if(!p.encodings||!p.encodings.length)return;p.encodings[0].maxBitrate=ABR[aIdx];p.encodings[0].priority='high';p.encodings[0].networkPriority='high';s.setParameters(p).catch(function(){})}
+function startVideo(){if(!vTr||!camOn||!vTrack||vSent||Date.now()<vHold||!videoOk())return;vTr.sender.replaceTrack(vTrack).then(function(){vSent=true;vWhy='';setV();setA();tell();paint()}).catch(function(){})}
 function stopVideo(why,hold){if(vTr&&vSent){vTr.sender.replaceTrack(null).catch(function(){});vSent=false}vWhy=why||'';vHold=Date.now()+(hold||0);vStep=1;tell();paint()}
 function onRelay(){return P.path=='udp'||P.path=='tcp'||P.path=='tls'}
 function videoOk(){if(P.path=='tcp'||P.path=='tls')return false;if(onRelay()&&ICE&&ICE.relayVideo===false)return false;return true}
 function selfView(){var v=$('sv');if(camOn&&vTrack){if(!v.srcObject||v.srcObject.getVideoTracks()[0]!==vTrack)v.srcObject=new MediaStream([vTrack]);v.hidden=false;v.className=facing=='user'?'mir':'';var p=v.play();if(p&&p.catch)p.catch(function(){})}else{v.hidden=true;v.srcObject=null}}
 $('bm').onclick=function(){micOn=!micOn;if(aTrack)aTrack.enabled=micOn;tell();paint()};
 $('bc').onclick=function(){if(camOn){camOn=false;stopVideo('',0);if(vTrack){vTrack.stop();vTrack=null}paint()}
- else N.mediaDevices.getUserMedia({video:{width:{ideal:VW},height:{ideal:VH},frameRate:{ideal:24,max:30},facingMode:facing}}).then(function(s){vTrack=s.getVideoTracks()[0];camOn=true;vHold=0;paint();if(connAt)startVideo()}).catch(function(){})};
+ else N.mediaDevices.getUserMedia({video:{width:{ideal:VW},height:{ideal:VH},frameRate:{ideal:24,max:30},facingMode:facing}}).then(function(s){vTrack=s.getVideoTracks()[0];camOn=true;vHold=0;paint();if(connAt){if(!videoOk())note('camWeak');startVideo()}}).catch(function(){note('camNo')})};
 $('bs').onclick=function(){if(!camOn)return;var f=facing=='user'?'environment':'user',old=vTrack;if(old)old.stop();
  N.mediaDevices.getUserMedia({video:{width:{ideal:VW},height:{ideal:VH},frameRate:{ideal:24,max:30},facingMode:{ideal:f}}}).then(function(s){facing=f;vTrack=s.getVideoTracks()[0];if(vTr&&vSent)vTr.sender.replaceTrack(vTrack).catch(function(){});paint()},function(){camOn=false;vTrack=null;stopVideo('',0)})};
 var outs=[],outI=0;
@@ -250,7 +259,7 @@ W.addEventListener('pagehide',function(){att(0,1);if(pid&&!gone&&srv.up&&S.view=
 var wl=null;function wake(){if(N.wakeLock&&N.wakeLock.request)N.wakeLock.request('screen').then(function(x){wl=x},function(){})}
 D.addEventListener('visibilitychange',function(){if(!D.hidden){D.title='CyberTel+';if(S.view=='call'&&!gone){wake();kick()}}});
 // ---- "what is wrong right now" ----
-var P={},prev={},hist=[],peerRep=null,peerAt=0,peerSt={mic:true,cam:false},statT=0,far=false,farDone=false,silent=0,minAcc=null,minN=0,qT=0,cpuN=0,cleanN=0,upNeed=10;
+var P={},prev={},hist=[],peerRep=null,peerAt=0,peerSt={mic:true,cam:false},statT=0,far=false,farDone=false,silent=0,minAcc=null,minN=0,qT=0,cpuN=0,cleanN=0,upNeed=4;
 // the family's privacy app on during a call: our own exit address as this side's public address, or the tunnel's
 // adapter (172.19.0.x Hiddify, 10.66.66.x our AWG) among its own addresses. Shown at once; the call still goes on.
 function candSeen(ip,typ){CAND[typ[0]]++;var s=X.tunOf(ip,typ);if(s&&X.tun()!=s){X.setTun(s);paint()}else if(!s&&typ=='srflx'&&X.tun()=='ns'){X.setTun('');paint()}}   // 'ns' was only a guess: a real public address clears it
@@ -294,7 +303,7 @@ function judge(){if(!connAt||hist.length<3)return;P.mli=mean('li');P.mcon=mean('
  if(vSent&&(tcp||(pr&&pr.con>5&&P.outBad)||(P.av&&P.av<80&&hist.length>=5)||!videoOk()))stopVideo(tcp?'tcp':!videoOk()?'busy':'audio',20000);
  else if(!vSent&&camOn&&vTr&&vTrack&&connAt&&Date.now()-connAt>5000&&Date.now()>vHold&&!trouble)startVideo();
  cleanN=trouble?0:cleanN+1;
- if(vSent){var top=Math.min(vMax,LOW||peerInfo.low?3:onRelay()?4:6);if(trouble&&vStep>1&&cleanN==0&&(hist.length%3==0)){vStep--;upNeed=Math.min(90,upNeed*2);setV()}else if(cleanN>=upNeed&&vStep<top){vStep++;cleanN=0;setV()}else if(vStep>top){vStep=top;setV()}}
+ if(vSent){var top=Math.min(vMax,LOW||peerInfo.low?3:onRelay()?4:6);if(trouble&&vStep>1&&cleanN==0&&(hist.length%3==0)){vStep--;upNeed=Math.min(30,upNeed*2);setV()}else if(cleanN>=upNeed&&vStep<top){vStep++;cleanN=0;setV()}else if(vStep>top){vStep=top;setV()}}
  if(P.outBad&&aIdx<3&&hist.length%4==0){aIdx++;setA()}else if(cleanN>=20&&aIdx>1&&!P.outBad){aIdx--;setA();cleanN=10}}
 function status(){var ic=pc?pc.iceConnectionState:'';
  if(S.st=='cap')return['cap','r'];if(!S.peer)return[S.st=='left'?'left':'waiting','w'];if(S.st=='fail')return[creds()?'e_fail':'e_direct','r'];
@@ -311,7 +320,7 @@ function paint(){if(S.view!='call')return;var s=status(),ic=pc?pc.iceConnectionS
  if(!S.peer&&!on){if($('wsh').hidden||$('wsh').getAttribute('data-l')!=X.lng()){shareBox($('wsh'),S.creator?2:1);$('wsh').setAttribute('data-l',X.lng())}}else $('wsh').hidden=true;$('call').className=$('wsh').hidden?'':'sh';
  $('tm').hidden=!tConn;if(tConn){var d=Math.floor((Date.now()-tConn)/1000);$('tm').textContent=Math.floor(d/60)+':'+('0'+d%60).slice(-2)}
  $('bm').className=micOn?'':'off';$('bm').firstChild.firstChild.setAttribute('href',micOn?'#i-mic':'#i-micx');
- $('cno').hidden=!(camOn&&Date.now()<cnoT);if(!$('cno').hidden)$('cno').textContent=t('camOnT');$('bc').hidden=!S.video;$('bc').className=camOn?'':'off';$('bc').firstChild.firstChild.setAttribute('href',camOn?'#i-cam':'#i-camx');$('bs').hidden=!(camOn&&(cams>1||PHONE));
+ var nt=Date.now()<noteT;$('cno').hidden=!(nt||camOn&&Date.now()<cnoT);if(!$('cno').hidden)$('cno').textContent=t(nt?noteK:'camOnT');$('bc').hidden=!S.video&&!vTr;$('bc').className=camOn?'':'off';$('bc').firstChild.firstChild.setAttribute('href',camOn?'#i-cam':'#i-camx');$('bs').hidden=!(camOn&&(cams>1||PHONE));
  $('bk').className=spkOn?'':'off';$('bk').firstChild.firstChild.setAttribute('href',spkOn?'#i-spk':'#i-spkx');selfView();
  if(!$('det').hidden){$('det').style.top=($('pill').offsetTop+$('pill').offsetHeight+8)+'px'}if(!$('det').hidden)$('det').innerHTML=[[t('dPath'),P.path?(P.path=='p2p'?t('p2p'):t('prelay')+' '+P.path):'-'],[t('dDelay'),P.rtt!=null?Math.round(P.rtt)+' ms':'-'],[t('dIn'),rd(P.mli)+' %'],[t('dOut'),(peerRep?rd(peerRep.li):0)+' %'],[t('dA'),Math.round(P.aok||0)+' / '+Math.round(P.ak||0)+' kbit'],[t('dV'),Math.round(P.vok||0)+' / '+Math.round(P.vk||0)+' kbit'],[t('dSet'),nUp()+' / '+paths.length]].map(function(x){return '<div>'+x[0]+'<span>'+x[1]+'</span></div>'}).join('');
  if(!statT&&S.peer){statT=setInterval(tick,1000)}
