@@ -4,10 +4,10 @@ var S=X.S,$=X.$,t=X.t,N=navigator,W=window,D=document,api=X.api,rnd=X.rnd,fail=X
 // ---- media ----
 var VW=LOW?640:1280,VH=LOW?480:720,ls=null,aTrack=null,vTrack=null,facing='user',camOn=false,micOn=true,spkOn=true,rs=null,cams=0;
 function gum(video){var c={audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}};if(video)c.video={width:{ideal:VW},height:{ideal:VH},frameRate:{ideal:24,max:30},facingMode:facing};return N.mediaDevices.getUserMedia(c)}
-function join(video){S.perr='';render();var b=$(video?'jv':'ja');b.disabled=true;S.want=!!video;
- gum(video).catch(function(e){if(video)return gum(false).then(function(s){S.want=false;return s});throw e}).then(function(s){ls=s;aTrack=s.getAudioTracks()[0];vTrack=s.getVideoTracks()[0]||null;camOn=!!vTrack;b.disabled=false;
+function join(video){S.perr='';render();var b=$(video?'jv':'ja');b.disabled=true;S.want=!!video;X.stg('mic');
+ gum(video).catch(function(e){if(video)return gum(false).then(function(s){S.want=false;return s});throw e}).then(function(s){ls=s;aTrack=s.getAudioTracks()[0];vTrack=s.getVideoTracks()[0]||null;camOn=!!vTrack;b.disabled=false;X.stg('media');if(camOn)cnoT=Date.now()+15000;
    N.mediaDevices.enumerateDevices().then(function(d){cams=d.filter(function(x){return x.kind=='videoinput'}).length;paint()}).catch(function(){});enter()},
-  function(e){b.disabled=false;S.perr=e&&(e.name=='NotFoundError'||e.name=='OverconstrainedError')?'e_nomic':'e_mic';render()})}
+  function(e){b.disabled=false;X.stg('nomic');S.perr=e&&(e.name=='NotFoundError'||e.name=='OverconstrainedError')?'e_nomic':'e_mic';render()})}
 // ---- call setup over meeting points ----
 // ONE data block. Both sides connect to all of these at once, send every setup message on every open path and use the
 // first copy that arrives. m = MQTT broker, n = Nostr relay, t = WebTorrent tracker; our own server is one more path.
@@ -86,7 +86,7 @@ function closeP(p){clearTimeout(p.r);clearInterval(p.k);p.up=false;if(p.ws){var 
 // our own server: same sealed messages over HTTPS long-poll; it also hands out the relay and keeps the limits
 function post1(d,n){return api('/api/send',{id:S.id,pid:pid,d:d}).then(function(r){if(r.s==410){srv.up=false;srvJoin()}else if(r.s>=500)throw 0},function(){if(n<3&&!gone)return new Promise(function(r){setTimeout(r,800)}).then(function(){return post1(d,n+1)})})}
 function srvJoin(){if(gone||srvBusy||srv.up||!okc('s'))return;srvBusy=true;api('/api/join',{id:S.id,pid:pid},7000).then(function(r){srvBusy=false;if(gone)return;
-  if(r.s==200){srv.up=true;pf=0;lastUp=Date.now();hi();poll();paint();if(r.j.peer)preIce()}
+  if(r.s==200){srv.up=true;X.stg('room');pf=0;lastUp=Date.now();hi();poll();paint();if(r.j.peer)preIce()}
   else if(r.s==409&&!S.peer){gone=true;hang(1);fail('e_full')}
   else if(r.s==410||r.s==404){gone=true;hang(1);fail(r.s==410?'e_expired':'e_invalid')}
   else setTimeout(srvJoin,r.s==429?60000:8000)},function(){srvBusy=false;setTimeout(srvJoin,8000)})}
@@ -111,7 +111,7 @@ function getIce(){if(ICE)return Promise.resolve();if(iceP)return iceP.then(funct
 // fetched early, the moment we learn the other person is here (server says so, or their first hello), so neither side
 // waits for it when the offer is made or answered. Kept only if it carries relay credentials.
 var iceP=null,iceAt=0;function preIce(){if(gone||iceP||creds()||!srv.up||!S.id||Date.now()-iceAt<20000)return;iceAt=Date.now();iceP=api('/api/ice',{id:S.id,pid:pid},5000).then(function(r){iceP=null;if(!gone&&r.s==200&&r.j.ice&&r.j.ice.some(function(x){return x.k})&&!creds())ICE=r.j;dbg({k:'preice',ok:creds()})},function(){iceP=null})}
-function peerIn(){if(!S.peer){if(!tPeer)tPeer=Date.now();try{N.vibrate&&N.vibrate([90,70,90])}catch(e){}if(D.hidden)D.title=t('joined')+' | CyberTel+'}S.peer=true;S.st='';fails=0;paint();chatFlush();if(S.role=='a')return build(0)}
+function peerIn(){X.stg('peer');if(!S.peer){if(!tPeer)tPeer=Date.now();try{N.vibrate&&N.vibrate([90,70,90])}catch(e){}if(D.hidden)D.title=t('joined')+' | CyberTel+'}S.peer=true;S.st='';fails=0;paint();chatFlush();if(S.role=='a')return build(0)}
 function live(){var s=pc?pc.iceConnectionState:'';return s=='connected'||s=='completed'}
 
 // ---- standby (preview): a second, audio-only connection through our relay. Both sides send the microphone on both
@@ -155,19 +155,22 @@ function sbCheck(){if(gone||!sb){if(sbUse)sbPlay(false);if(sbPoll&&!sb){clearInt
   if(!sbUse&&!pOk&&sOk)sbPlay(true);else if(sbUse&&((pOk&&t-pRun>2000)||(!sOk&&pOk)))sbPlay(false);
   if(sbOkAt&&t-sbOkAt>8000&&(!sbIn||t-sbIn>6000)&&pOk)sbDrop('silent');
   else if(SBQ!='1'&&(P.cpu||(P.av&&P.av<100)))sbDrop('weak')})}
-function addT(tk){if(!rs){rs=new MediaStream()}rs.getTracks().forEach(function(x){if(x.kind==tk.kind)rs.removeTrack(x)});rs.addTrack(tk);var v=$('rv');if(v.srcObject!==rs)v.srcObject=rs;v.muted=!spkOn||sbUse;var p=v.play();if(p&&p.catch)p.catch(function(){})}
+function addT(tk){if(!rs){rs=new MediaStream()}rs.getTracks().forEach(function(x){if(x.kind==tk.kind)rs.removeTrack(x)});rs.addTrack(tk);var v=$('rv');if(v.srcObject!==rs)v.srcObject=rs;v.muted=!spkOn||sbUse;var p=v.play();if(p&&p.catch)p.catch(sndBlocked)}
+var cnoT=0;function sndBlocked(e){if(e&&e.name=='NotAllowedError'){$('sndt').textContent=t('tapSnd');$('snd').hidden=false}}
+$('snd').onclick=function(){$('snd').hidden=true;[$('rv'),$('sa')].forEach(function(x){var p=x.play();if(p&&p.catch)p.catch(function(){})})};
+$('cno').onclick=function(){cnoT=0;$('cno').hidden=true;if(camOn)$('bc').click()};
 function peerOut(why){S.peer=false;peerPid=peerN='';S.st='left';closePc();sbClose();sbTry=0;everConn=false;paint()}
 function servers(){var l=[],f=FORCE=='1'?'udp':FORCE;if(!f)l.push({urls:STUN.map(function(x){return'stun:'+x})});((ICE&&ICE.ice)||[]).forEach(function(s){if(s.k&&(f?s.k==f:(s.k=='udp'||mode=='all')))l.push({urls:s.urls,username:s.username,credential:s.credential})});return l}
 var oldPc=null,oldT=0,pend=[],lastAin=0,silN=0,silAt=0,rbT=0;
 function oldIce(){var o=this,s=o.iceConnectionState;if(o!==oldPc)return;dbg({k:'oldice',s:s});if((s=='connected'||s=='completed')&&S.peer&&!gone&&!live()){lastAin=Date.now();clearTimeout(rbT);rbT=0;tBuild=0;if(S.role=='a')build(0);else send({t:'need',hard:1,m:mode,s:1})}}
 function dropOld(){clearTimeout(oldT);oldT=0;if(oldPc){try{oldPc.close()}catch(e){}oldPc=null}}
 function closePc(keep){timers.forEach(clearTimeout);timers=[];clearTimeout(cbT);cbT=0;cb=[];pend=[];clearTimeout(rbT);rbT=0;if(dc){dc.onmessage=dc.onopen=null;try{dc.close()}catch(e){}}if(pc){pc.onicecandidate=pc.ontrack=pc.oniceconnectionstatechange=null;if(keep&&pc.ok){dropOld();oldPc=pc;oldPc.oniceconnectionstatechange=oldIce;oldT=setTimeout(dropOld,60000)}else try{pc.close()}catch(e){}}if(!keep)dropOld();pc=dc=aTr=vTr=null;cq=[];rdSet=false;P={};peerRep=null;hist=[];vSent=false}
-function mkPc(){closePc(everConn&&!gone);tBuild=Date.now();connAt=0;
+function mkPc(){X.stg('ice');closePc(everConn&&!gone);tBuild=Date.now();connAt=0;
  pc=new RTCPeerConnection({iceServers:servers(),iceTransportPolicy:FORCE?'relay':'all',bundlePolicy:'max-bundle'});var me=pc,e0=ep;
  var nb=0;pc.onicecandidate=function(e){if(e.candidate&&e.candidate.candidate){var cc=e.candidate.candidate,m=cc.match(/ (\d+\.\d+\.\d+\.\d+) \d+ typ (host|srflx|relay)/);if(m){if(m[2]=='srflx')farCheck(m[1]);candSeen(m[1],m[2])}else if(/ typ host/.test(cc))CAND.h++;cb.push(e.candidate.toJSON?e.candidate.toJSON():e.candidate);if(!cbT)cbT=setTimeout(function(){cbT=0;var x=cb;cb=[];if(me===pc)send({t:'c',e:e0,c:x})},nb++?250:60)}};
  pc.ontrack=function(e){if(oldPc)pend.push(e.track);else addT(e.track)};
  pc.oniceconnectionstatechange=function(){if(me!==pc)return;var s=pc.iceConnectionState;dbg({k:'ice',s:s,ms:Date.now()-tBuild});
-  if(s=='connected'||s=='completed'){pc.ok=1;sbKick();if(!connAt){connAt=Date.now();if(!tConn)tConn=connAt;everConn=true;fails=0;S.st='';later(startVideo,5000);att(1)}lastAin=Date.now();silN=0;if(pend.length){pend.forEach(addT);pend=[]}dropOld();clearTimeout(rT);rT=0;hardN=0;paint()}
+  if(s=='connected'||s=='completed'){pc.ok=1;sbKick();X.stg('ok');if(!connAt){connAt=Date.now();if(!tConn)tConn=connAt;everConn=true;fails=0;S.st='';later(startVideo,5000);att(1)}lastAin=Date.now();silN=0;if(pend.length){pend.forEach(addT);pend=[]}dropOld();clearTimeout(rT);rT=0;hardN=0;paint()}
   else if(s=='disconnected'){later(function(){if(me===pc&&pc.iceConnectionState=='disconnected')recover(0)},DISC);paint()}
   else if(s=='failed')recover(1)};
  dc=pc.createDataChannel('s',{negotiated:true,id:0});dc.onmessage=function(e){var o;try{o=JSON.parse(e.data)}catch(x){return}if(o.m)chatIn(o.m,1);else if(o.k)chatAck(o.k);else if(o.r){peerRep=o.r;peerAt=Date.now()}else if(o.bye)peerOut('bye');else if(o.st){peerSt=o.st;paint()}};
@@ -254,7 +257,7 @@ function candSeen(ip,typ){CAND[typ[0]]++;var s=X.tunOf(ip,typ);if(s&&X.tun()!=s)
 // ONE anonymous row per join attempt (no address, no name): did it connect, how long after the other person appeared,
 // which candidate types this side had, which tunnel sign, which setup paths were open. Explains the next failed call.
 var CAND={h:0,s:0,r:0},tPeer=0,attDone=false;
-function att(ok,beacon){if(attDone||!tPeer||!S.id)return;attDone=true;function go(){var b={id:S.id,pid:pid,ok:ok?1:0,ms:ok?connAt-tPeer:Date.now()-tPeer,tun:X.tun()||'',h:CAND.h,s:CAND.s,r:CAND.r,ice:creds()?1:0,mode:mode,fails:fails,mp:nUp(),srv:srv.up?1:0,path:P.path||'',br:BR,dev:LOW?'lite':PHONE?'phone':'desktop',lang:X.lng()};
+function att(ok,beacon){if(attDone||!S.id)return;attDone=true;function go(){var b={id:S.id,pid:pid,ok:ok?1:0,stg:X.stage(),ms:!tPeer?0:ok?connAt-tPeer:Date.now()-tPeer,tun:X.tun()||'',h:CAND.h,s:CAND.s,r:CAND.r,ice:creds()?1:0,mode:mode,fails:fails,mp:nUp(),srv:srv.up?1:0,path:P.path||'',br:BR,dev:LOW?'lite':PHONE?'phone':'desktop',lang:X.lng()};
  if(beacon&&N.sendBeacon)N.sendBeacon(CFG.api[X.apiI()]+'/api/att',JSON.stringify(b));else api('/api/att',b,8000).catch(function(){})}if(ok)setTimeout(go,3000);else go()}
 function farCheck(ip){if(farDone)return;farDone=true;var tz='';try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}if(tz!='Asia/Tehran')return;
  api('/api/geo',{ip:ip}).then(function(r){far=r.s==200&&r.j.known&&!r.j.ir;paint()},function(){})}
@@ -308,7 +311,7 @@ function paint(){if(S.view!='call')return;var s=status(),ic=pc?pc.iceConnectionS
  if(!S.peer&&!on){if($('wsh').hidden||$('wsh').getAttribute('data-l')!=X.lng()){shareBox($('wsh'),S.creator?2:1);$('wsh').setAttribute('data-l',X.lng())}}else $('wsh').hidden=true;$('call').className=$('wsh').hidden?'':'sh';
  $('tm').hidden=!tConn;if(tConn){var d=Math.floor((Date.now()-tConn)/1000);$('tm').textContent=Math.floor(d/60)+':'+('0'+d%60).slice(-2)}
  $('bm').className=micOn?'':'off';$('bm').firstChild.firstChild.setAttribute('href',micOn?'#i-mic':'#i-micx');
- $('bc').hidden=!S.video;$('bc').className=camOn?'':'off';$('bc').firstChild.firstChild.setAttribute('href',camOn?'#i-cam':'#i-camx');$('bs').hidden=!(camOn&&(cams>1||PHONE));
+ $('cno').hidden=!(camOn&&Date.now()<cnoT);if(!$('cno').hidden)$('cno').textContent=t('camOnT');$('bc').hidden=!S.video;$('bc').className=camOn?'':'off';$('bc').firstChild.firstChild.setAttribute('href',camOn?'#i-cam':'#i-camx');$('bs').hidden=!(camOn&&(cams>1||PHONE));
  $('bk').className=spkOn?'':'off';$('bk').firstChild.firstChild.setAttribute('href',spkOn?'#i-spk':'#i-spkx');selfView();
  if(!$('det').hidden){$('det').style.top=($('pill').offsetTop+$('pill').offsetHeight+8)+'px'}if(!$('det').hidden)$('det').innerHTML=[[t('dPath'),P.path?(P.path=='p2p'?t('p2p'):t('prelay')+' '+P.path):'-'],[t('dDelay'),P.rtt!=null?Math.round(P.rtt)+' ms':'-'],[t('dIn'),rd(P.mli)+' %'],[t('dOut'),(peerRep?rd(peerRep.li):0)+' %'],[t('dA'),Math.round(P.aok||0)+' / '+Math.round(P.ak||0)+' kbit'],[t('dV'),Math.round(P.vok||0)+' / '+Math.round(P.vk||0)+' kbit'],[t('dSet'),nUp()+' / '+paths.length]].map(function(x){return '<div>'+x[0]+'<span>'+x[1]+'</span></div>'}).join('');
  if(!statT&&S.peer){statT=setInterval(tick,1000)}
